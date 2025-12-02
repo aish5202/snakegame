@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Snake — Enhanced (Neon, Power-ups & Enemies)</title>
+  <style>
+    :root{
+      --bg: #0f1724; --panel:#0b1220; --muted:#94a3b8;
+      --neon-player: #34d399; --neon-enemy: #fb7185; --neon-apple: #ffb703;
+      --canvas-size: 420px;
+    }
+    /* Themes (overridable via .theme-*) */
+    .theme-ice{ --bg: #e6f7ff; --panel:#cfeefc; --neon-player:#7dd3fc; --neon-enemy:#93c5fd; --neon-apple:#60a5fa; color:#022; }
+    .theme-lava{ --bg: #2b0b00; --panel:#3b0d00; --neon-player:#ff7a45; --neon-enemy:#ff4d4d; --neon-apple:#ffd166; color:#fff; }
+    .theme-gameboy{ --bg:#9bbc0f; --panel:#8bac0f; --neon-player:#233d00; --neon-enemy:#111700; --neon-apple:#7fff00; color:#042; }
+    .theme-cyber{ --bg:#03020a; --panel:#071024; --neon-player:#00ffd1; --neon-enemy:#ff00d4; --neon-apple:#ffd700; color:#e6eef8; }
+
+    body{
+      background: radial-gradient(circle at 10% 10%, rgba(2,6,23,0.8) 0%, var(--bg) 50%);
+      color:var(--muted);
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      display:flex; min-height:100vh; align-items:center; justify-content:center; margin:0; padding:20px;
+    }
+    .wrap{ display:grid; grid-template-columns: 460px 320px; gap:18px; align-items:start; }
+    .card{ background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border: 1px solid rgba(255,255,255,0.04); border-radius:12px; padding:14px; box-shadow: 0 8px 32px rgba(2,6,23,0.6); }
+    canvas{ display:block; background: linear-gradient(180deg, #071128, #021122); border-radius:8px; margin:8px auto; box-shadow: inset 0 2px 18px rgba(0,0,0,0.6); }
+    h1{ margin:0 0 6px 0; font-size:18px; color:var(--neon-apple); }
+    .info{ font-size:13px; color:var(--muted); margin-bottom:10px; }
+    .stats{ display:flex; gap:8px; margin-top:6px; }
+    .stat{ background: rgba(255,255,255,0.02); padding:8px 10px; border-radius:8px; font-weight:700; min-width:88px; text-align:center; color:inherit; }
+    button{ display:block; width:100%; padding:10px; border-radius:8px; border:0; font-weight:700; cursor:pointer; margin-top:8px; }
+    .btn-start{ background: linear-gradient(90deg,#10b981,#059669); color:white; }
+    .btn-reset{ background: linear-gradient(90deg,#ef4444,#dc2626); color:white; }
+    .controls{ display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:8px; }
+    .small{ font-size:13px; color:var(--muted); }
+    .key{ display:inline-block; padding:4px 7px; border-radius:6px; background:rgba(255,255,255,0.04); margin-left:6px; font-weight:700; color:#dbeef0; }
+    .settings-row{ display:flex; gap:8px; align-items:center; margin-top:8px; }
+    .theme-list{ display:flex; gap:6px; flex-wrap:wrap; }
+    .theme-btn{ padding:6px 8px; border-radius:8px; border:0; cursor:pointer; font-weight:700; }
+
+    /* notifications */
+    .notif-wrap{ position:relative; height:80px; }
+    .notif{ position:absolute; right:8px; top:8px; background:linear-gradient(90deg, rgba(255,255,255,0.03), rgba(255,255,255,0.02)); padding:10px 14px; border-radius:12px; box-shadow:0 6px 18px rgba(0,0,0,0.6); font-weight:700; opacity:0; transform:translateY(-10px); transition:all 260ms ease; }
+    .notif.show{ opacity:1; transform:translateY(0); }
+
+    /* minimap */
+    .minimap{ width:120px; height:120px; border-radius:8px; background:rgba(0,0,0,0.25); display:block; margin:8px auto; }
+
+    .power-list{ display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+    .power{ padding:6px 8px; border-radius:8px; background:rgba(255,255,255,0.02); font-weight:700; }
+
+    .speed-row{ display:flex; gap:8px; align-items:center; }
+    input[type='range']{ width:100%; }
+  </style>
+</head>
+<body class="theme-cyber">
+  <div class="wrap">
+    <div class="card">
+      <h1>Snake — Enhanced demo</h1>
+      <div class="info">New: power-ups, multiple enemies, minimap, themes, neon glow, notifications, and speed control.</div>
+
+      <canvas id="game" width="420" height="420" style="width:var(--canvas-size);height:var(--canvas-size);"></canvas>
+      <canvas id="mini" class="minimap" width="120" height="120"></canvas>
+
+      <div class="stats">
+        <div class="stat">Score: <span id="score">0</span></div>
+        <div class="stat">Enemies: <span id="enemyCount">0</span></div>
+        <div class="stat">Time: <span id="time">0.0</span>s</div>
+      </div>
+
+      <div class="notif-wrap"><div id="notif" class="notif"></div></div>
+
+      <div class="settings-row">
+        <button id="startBtn" class="btn-start">Start / Resume</button>
+        <button id="resetBtn" class="btn-reset">Reset</button>
+      </div>
+
+      <div class="small" style="margin-top:8px">Controls: <span class="key">↑</span> <span class="key">↓</span> <span class="key">←</span> <span class="key">→</span> (&nbsp;WASD&nbsp;)</div>
+
+      <div style="margin-top:12px">
+        <label class="small">Speed control: <span id="speedVal">1</span>x</label>
+        <div class="speed-row"><input id="speedRange" type="range" min="0.5" max="3" step="0.1" value="1"/></div>
+      </div>
+
+    </div>
+
+    <div class="card">
+      <h1>Features & Settings</h1>
+      <p class="small">Toggle theme or tweak spawn rates and power-up durations.</p>
+
+      <div style="margin-top:8px">
+        <label class="small">Enemy spawn threshold: <input id="thresholdInput" type="number" value="5" min="1" max="100" style="width:70px;margin-left:8px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit" /></label>
+      </div>
+
+      <div style="margin-top:10px">
+        <div class="small">Themes</div>
+        <div class="theme-list" style="margin-top:6px">
+          <button class="theme-btn" data-theme="cyber">Cyber</button>
+          <button class="theme-btn" data-theme="neon">Neon</button>
+          <button class="theme-btn" data-theme="ice">Ice</button>
+          <button class="theme-btn" data-theme="lava">Lava</button>
+          <button class="theme-btn" data-theme="gameboy">Game Boy</button>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <div class="small">Active power-ups</div>
+        <div id="powerList" class="power-list"></div>
+      </div>
+
+      <div style="margin-top:12px">
+        <button id="changeBtn" class="btn-start">Apply Settings</button>
+      </div>
+
+      <footer class="small" style="margin-top:12px">Mini-map (120×120) shows player (green), enemies (red), food (yellow) and obstacles (gray). Enemies may collide — bigger survives.</footer>
+    </div>
+  </div>
+
+  <script>
+  // ===== Setup =====
+  const canvas = document.getElementById('game'); const ctx = canvas.getContext('2d');
+  const mini = document.getElementById('mini'); const mctx = mini.getContext('2d');
+  const W = 21; const CELL = Math.floor(canvas.width / W); const ROWS = W, COLS = W;
+
+  // UI
+  const scoreEl = document.getElementById('score'); const enemyCountEl = document.getElementById('enemyCount'); const timeEl = document.getElementById('time');
+  const startBtn = document.getElementById('startBtn'); const resetBtn = document.getElementById('resetBtn'); const thresholdInput = document.getElementById('thresholdInput'); const changeBtn = document.getElementById('changeBtn');
+  const notifEl = document.getElementById('notif'); const powerListEl = document.getElementById('powerList');
+  const speedRange = document.getElementById('speedRange'); const speedVal = document.getElementById('speedVal');
+
+  // Game state
+  let interval = null; let baseTick = 200; // ms
+  let running = false; let startTime = 0, elapsed = 0;
+  let score = 0; let SPAWN_THRESHOLD = 5;
+
+  // player
+  let snake = []; let dir = {x:1,y:0}; let nextDir = {x:1,y:0}; let shield = false; let magnet = false;
+
+  // enemies (can be multiple)
+  let enemies = []; // each enemy: {body:[...], dir:{}, alive:true, id}
+  let enemyTimerIds = [];
+
+  // apple & obstacles
+  let apple = {x:0,y:0}; let obstacles = [];
+
+  // powerups list on board
+  let powerups = []; // {x,y,type,ttl}
+  const POWER_TYPES = ['slowMotion','speedBoost','magnet','invisibility','bomb','shield','slowEnemies','reverseEnemies','doubleScore'];
+
+  // active powerup effects with expiry
+  let activeEffects = {};
+
+  // minimap scale
+  const miniScale = mini.width / COLS;
+
+  // utility
+  function randomFreeCell(){
+    let tries=0; while(tries<2000){ const x=Math.floor(Math.random()*COLS), y=Math.floor(Math.random()*ROWS); if(!occupied(x,y)) return {x,y}; tries++; }
+    for(let yy=0; yy<ROWS; yy++) for(let xx=0; xx<COLS; xx++) if(!occupied(xx,yy)) return {x:xx,y:yy}; return {x:0,y:0};
+  }
+  function occupied(x,y){ if(snake.some(s=>s.x===x && s.y===y)) return true; for(const en of enemies) if(en.body.some(b=>b.x===x && b.y===y)) return true; if(apple.x===x && apple.y===y) return true; if(obstacles.some(o=>o.x===x && o.y===y)) return true; if(powerups.some(p=>p.x===x && p.y===y)) return true; return false; }
+
+  function placeApple(){ apple = randomFreeCell(); }
+
+  function spawnEnemy(){ const startX = Math.floor(COLS*2/3); const startY = Math.floor(ROWS/2);
+    const body=[{x:startX,y:startY},{x:startX+1,y:startY},{x:startX+2,y:startY}];
+    const id = Math.random().toString(36).slice(2,9);
+    enemies.push({id, body, dir:{x:-1,y:0}, alive:true});
+    // auto-despawn after some seconds
+    const t = setTimeout(()=>{ const e = enemies.find(en=>en.id===id); if(e){ e.alive=false; enemies = enemies.filter(x=>x.alive); } }, 15000);
+    enemyTimerIds.push(t);
+    notify('Enemy spawned!');
+  }
+
+  // spawn random powerups periodically
+  function spawnPowerup(){ const pos = randomFreeCell(); const type = POWER_TYPES[Math.floor(Math.random()*POWER_TYPES.length)]; powerups.push({x:pos.x,y:pos.y,type,ttl:10000}); }
+
+  // initialize
+  function reset(full=true){ if(interval){ clearInterval(interval); interval=null; } running=false; startTime=performance.now(); elapsed=0; timeEl.textContent='0.0'; score=0; scoreEl.textContent=0; enemies=[]; enemyTimerIds.forEach(t=>clearTimeout(t)); enemyTimerIds=[]; powerups=[]; activeEffects={}; powerListEl.innerHTML=''; spawnPowerup(); // add initial obstacles
+    obstacles = [];
+    for(let i=0;i<6;i++){ const p=randomFreeCell(); obstacles.push(p); }
+    // player initial
+    const sx = Math.floor(COLS/3), sy=Math.floor(ROWS/2);
+    snake=[{x:sx,y:sy},{x:sx-1,y:sy},{x:sx-2,y:sy},{x:sx-3,y:sy}]; dir={x:1,y:0}; nextDir={x:1,y:0}; shield=false; magnet=false; placeApple(); render(); startBtn.textContent='Start / Resume'; updateEnemyCount(); }
+
+  function startLoop(){ if(running) return; running=true; startTime=performance.now()-elapsed*1000; const tickMs = ()=> Math.max(60, baseTick / parseFloat(speedRange.value)); interval = setInterval(tick, tickMs()); startBtn.textContent='Pause'; }
+  function pauseLoop(){ running=false; if(interval){ clearInterval(interval); interval=null; } startBtn.textContent='Resume'; }
+  function toggleStart(){ if(running) pauseLoop(); else startLoop(); }
+
+  // notifications
+  let notifTimeout=null;
+  function notify(txt){ notifEl.textContent = txt; notifEl.classList.add('show'); if(notifTimeout) clearTimeout(notifTimeout); notifTimeout=setTimeout(()=>{ notifEl.classList.remove('show'); }, 2000); }
+
+  // apply powerups
+  function applyPower(type){ const now = Date.now(); if(type==='slowMotion'){ activeEffects.slowMotion = now + 6000; notify('🐌 Slow Motion!'); }
+    if(type==='speedBoost'){ activeEffects.speedBoost = now + 5000; notify('⚡ Speed Boost!'); }
+    if(type==='magnet'){ activeEffects.magnet = now + 7000; notify('🧲 Magnet on!'); }
+    if(type==='invisibility'){ activeEffects.invis = now + 5000; notify('🔮 Invisible (enemies less likely to target)!'); }
+    if(type==='bomb'){ // kill small nearby snakes
+      const bx = snake[0].x, by = snake[0].y; enemies = enemies.filter(en=>{ const head = en.body[0]; const dist = Math.abs(head.x-bx)+Math.abs(head.y-by); if(dist<=2){ notify('💣 Bomb exploded — enemy damaged!'); return false } return true; }); }
+    if(type==='shield'){ activeEffects.shield = now + 10000; shield = true; notify('🛡️ Shield active!'); }
+    if(type==='slowEnemies'){ activeEffects.slowEnemies = now + 7000; notify('🐌 Enemies slowed!'); }
+    if(type==='reverseEnemies'){ activeEffects.reverseEnemies = now + 3000; // flip enemy directions
+      enemies.forEach(en=>{ en.dir.x *= -1; en.dir.y *= -1; }); notify('🔄 Enemies reversed!'); }
+    if(type==='doubleScore'){ activeEffects.doubleScore = now + 10000; notify('🎯 Double Score!'); }
+    updatePowerList(); }
+
+  function updatePowerList(){ powerListEl.innerHTML=''; const now=Date.now(); for(const k in activeEffects){ if(activeEffects[k] > now){ const el = document.createElement('div'); el.className='power'; el.textContent = k + ' ' + Math.ceil((activeEffects[k]-now)/1000) + 's'; powerListEl.appendChild(el); } }
+  }
+
+  // main game tick
+  function tick(){ // dynamic tick timing adjustments (speed effects)
+    // update elapsed
+    elapsed = (performance.now() - startTime)/1000; timeEl.textContent = elapsed.toFixed(1);
+    // decay powerup TTL
+    const now = Date.now(); powerups = powerups.filter(p=> p.ttl <= 0 ? false : (p.ttl -= 200));
+
+    // handle active effect expirations
+    for(const k of Object.keys(activeEffects)) if(activeEffects[k] <= now) delete activeEffects[k];
+    shield = !!activeEffects.shield; magnet = !!activeEffects.magnet;
+
+    updatePowerList();
+
+    // commit direction avoiding reverse
+    if((nextDir.x !== -dir.x || nextDir.y !== -dir.y) || snake.length===1){ dir = nextDir; }
+
+    // move player
+    const head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+    // wall collision
+    if(head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS){ if(shield){ shield=false; delete activeEffects.shield; notify('Shield absorbed wall crash!'); } else { gameOver('Hit the wall!'); return; } }
+    // self collision
+    if(snake.some(s=>s.x===head.x && s.y===head.y)){ if(shield){ shield=false; delete activeEffects.shield; notify('Shield absorbed self crash!'); } else { gameOver('Crashed into yourself!'); return; } }
+    // obstacles collision
+    if(obstacles.some(o=>o.x===head.x && o.y===head.y)){ if(shield){ shield=false; delete activeEffects.shield; notify('Shield absorbed obstacle hit!'); } else { gameOver('Hit an obstacle!'); return; } }
+
+    snake.unshift(head);
+
+    // check apple eaten
+    if(head.x===apple.x && head.y===apple.y){ const mult = activeEffects.doubleScore && activeEffects.doubleScore > now ? 2 : 1; score += 1*mult; scoreEl.textContent = score; placeApple(); if(score >= SPAWN_THRESHOLD){ spawnEnemy(); } }
+    else {
+      // magnet effect pulls apple if near
+      if(magnet){ const h = snake[0]; const dx = apple.x - h.x, dy = apple.y - h.y; if(Math.abs(dx)+Math.abs(dy) <= 3){ apple.x += Math.sign(dx); apple.y += Math.sign(dy); } snake.pop(); }
+      else snake.pop();
+    }
+
+    // handle powerup pickup
+    for(let i=powerups.length-1;i>=0;i--){ const p=powerups[i]; if(p.x===head.x && p.y===head.y){ applyPower(p.type); powerups.splice(i,1); } }
+
+    // spawn new powerups occasionally
+    if(Math.random() < 0.04) spawnPowerup();
+
+    // enemies AI
+    enemies.forEach((en, idx)=>{
+      if(!en.alive) return;
+      const ehead = en.body[0];
+      // greedy towards apple unless invis or other
+      const dx = apple.x - ehead.x, dy = apple.y - ehead.y;
+      const options = [];
+      if(Math.abs(dx) >= Math.abs(dy)){
+        if(dx>0) options.push({x:1,y:0}); else if(dx<0) options.push({x:-1,y:0});
+        if(dy>0) options.push({x:0,y:1}); else if(dy<0) options.push({x:0,y:-1});
+      } else { if(dy>0) options.push({x:0,y:1}); else if(dy<0) options.push({x:0,y:-1}); if(dx>0) options.push({x:1,y:0}); else if(dx<0) options.push({x:-1,y:0}); }
+      options.push({x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1});
+
+      // adjust behavior under effects
+      const slow = activeEffects.slowEnemies || activeEffects.slowMotion;
+      const skipTurn = slow && Math.random() < 0.6; // skip some moves
+      if(skipTurn) return;
+
+      // find safe move
+      let chosen = null;
+      for(const cand of options){ const nx=ehead.x+cand.x, ny=ehead.y+cand.y; if(nx<0||nx>=COLS||ny<0||ny>=ROWS) continue; if(en.body.some(b=>b.x===nx && b.y===ny)) continue; if(snake.some(s=>s.x===nx && s.y===ny)) continue; if(obstacles.some(o=>o.x===nx && o.y===ny)) continue; chosen=cand; break; }
+      if(!chosen) chosen = options[0];
+
+      // maybe reversed by effect
+      if(activeEffects.reverseEnemies) chosen = {x:-chosen.x, y:-chosen.y};
+
+      en.dir = chosen;
+      const newHead = {x:ehead.x + en.dir.x, y:ehead.y + en.dir.y};
+
+      // check collision with player head (if it moves into player's current head cell)
+      if(newHead.x===snake[0].x && newHead.y===snake[0].y){ // enemy collided with player
+        if(shield){ shield=false; delete activeEffects.shield; notify('Shield absorbed enemy collision!'); } else { gameOver('Enemy collided with you!'); return; } }
+
+      en.body.unshift(newHead);
+      // check ate apple
+      if(newHead.x===apple.x && newHead.y===apple.y){ // enemy scores and grows
+        placeApple(); }
+      else en.body.pop();
+
+      // check out-of-bounds or self-collision
+      if(newHead.x<0||newHead.x>=COLS||newHead.y<0||newHead.y>=ROWS){ en.alive=false; }
+      for(let j=1;j<en.body.length;j++) if(en.body[j].x===newHead.x && en.body[j].y===newHead.y){ en.alive=false; }
+    });
+
+    // remove dead enemies
+    enemies = enemies.filter(e=>e.alive);
+
+    // enemy-enemy collisions (head-to-head)
+    for(let i=0;i<enemies.length;i++){
+      for(let j=i+1;j<enemies.length;j++){
+        const a = enemies[i], b = enemies[j]; if(!a||!b) continue;
+        if(a.body[0].x===b.body[0].x && a.body[0].y===b.body[0].y){ // head collision
+          // bigger survives
+          if(a.body.length > b.body.length){ b.alive=false; notify('Enemy lost (smaller)'); }
+          else if(b.body.length > a.body.length){ a.alive=false; notify('Enemy lost (smaller)'); }
+          else { // tie -> both die
+            a.alive=false; b.alive=false; notify('Both enemies destroyed!'); }
+        }
+      }
+    }
+    enemies = enemies.filter(e=>e.alive);
+
+    // render
+    render(); updateEnemyCount();
+  }
+
+  // render with neon glow using shadow and strokes
+  function drawCell(x,y,fill,strokeColor){ ctx.fillStyle=fill; ctx.fillRect(x*CELL+1,y*CELL+1,CELL-2,CELL-2); if(strokeColor){ ctx.save(); ctx.strokeStyle=strokeColor; ctx.lineWidth=2; ctx.shadowColor = strokeColor; ctx.shadowBlur = 12; ctx.strokeRect(x*CELL+1,y*CELL+1,CELL-2,CELL-2); ctx.restore(); } }
+
+  function render(){ // background
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle = 'rgba(2,8,20,0.9)'; ctx.fillRect(0,0,canvas.width,canvas.height);
+    // grid faint lines
+    ctx.strokeStyle = 'rgba(255,255,255,0.02)'; ctx.lineWidth=1;
+    for(let i=0;i<=ROWS;i++){ ctx.beginPath(); ctx.moveTo(0,i*CELL); ctx.lineTo(canvas.width,i*CELL); ctx.stroke(); }
+    for(let j=0;j<=COLS;j++){ ctx.beginPath(); ctx.moveTo(j*CELL,0); ctx.lineTo(j*CELL,canvas.height); ctx.stroke(); }
+
+    // obstacles
+    for(const o of obstacles) drawCell(o.x,o.y,'#4b5563','#374151');
+
+    // powerups icons
+    for(const p of powerups){ const col = '#fde68a'; drawCell(p.x,p.y,col,'#f59e0b'); ctx.fillStyle='#111'; ctx.font='10px sans-serif'; ctx.fillText(p.type[0], p.x*CELL + 6, p.y*CELL + 14); }
+
+    // apple
+    drawCell(apple.x, apple.y, 'var(--neon-apple)','rgba(255,183,3,0.9)');
+
+    // player
+    for(let i=snake.length-1;i>=0;i--){ const s=snake[i]; if(i===0) drawCell(s.x,s.y,'var(--neon-player)','var(--neon-player)'); else drawCell(s.x,s.y,'rgba(52,211,153,0.18)','var(--neon-player)'); }
+
+    // enemies
+    for(const en of enemies){ for(let i=en.body.length-1;i>=0;i--){ const e=en.body[i]; if(i===0) drawCell(e.x,e.y,'var(--neon-enemy)','var(--neon-enemy)'); else drawCell(e.x,e.y,'rgba(251,113,133,0.18)','var(--neon-enemy)'); } }
+
+    // HUD variables
+    scoreEl.textContent = score;
+
+    // minimap render
+    mctx.clearRect(0,0,mini.width,mini.height); mctx.fillStyle='rgba(0,0,0,0.15)'; mctx.fillRect(0,0,mini.width,mini.height);
+    // obstacles grey
+    obstacles.forEach(o=>{ mctx.fillStyle='#666'; mctx.fillRect(o.x*miniScale, o.y*miniScale, miniScale, miniScale); });
+    // apple
+    mctx.fillStyle='#ffb703'; mctx.fillRect(apple.x*miniScale, apple.y*miniScale, miniScale, miniScale);
+    // player
+    snake.forEach((s,i)=>{ mctx.fillStyle = i===0 ? '#34d399' : '#059669'; mctx.fillRect(s.x*miniScale, s.y*miniScale, miniScale, miniScale); });
+    // enemies
+    enemies.forEach(en=>{ en.body.forEach((b,i)=>{ mctx.fillStyle = i===0 ? '#fb7185' : '#ef4444'; mctx.fillRect(b.x*miniScale, b.y*miniScale, miniScale, miniScale); }); });
+  }
+
+  function gameOver(reason){ running=false; if(interval){ clearInterval(interval); interval=null; } notify('Game Over — ' + reason); alert('Game Over — '+reason+'\nScore: '+score); }
+
+  // keyboard
+  document.addEventListener('keydown', (e)=>{ if(e.key==='ArrowUp' || e.key==='w' || e.key==='W'){ nextDir={x:0,y:-1}; e.preventDefault(); } if(e.key==='ArrowDown' || e.key==='s' || e.key==='S'){ nextDir={x:0,y:1}; e.preventDefault(); } if(e.key==='ArrowLeft' || e.key==='a' || e.key==='A'){ nextDir={x:-1,y:0}; e.preventDefault(); } if(e.key==='ArrowRight' || e.key==='d' || e.key==='D'){ nextDir={x:1,y:0}; e.preventDefault(); } if(e.key===' '){ toggleStart(); e.preventDefault(); } });
+
+  // UI events
+  startBtn.addEventListener('click', toggleStart); resetBtn.addEventListener('click', ()=>{ reset(); }); changeBtn.addEventListener('click', ()=>{ SPAWN_THRESHOLD = Math.max(1, parseInt(thresholdInput.value)||5); notify('Settings applied'); });
+
+  // theme buttons
+  document.querySelectorAll('.theme-btn').forEach(b=>{ b.addEventListener('click', ()=>{ const t=b.dataset.theme; document.body.className=''; if(t==='neon' || t==='cyber') document.body.classList.add('theme-cyber'); if(t==='ice') document.body.classList.add('theme-ice'); if(t==='lava') document.body.classList.add('theme-lava'); if(t==='gameboy') document.body.classList.add('theme-gameboy'); notify('Theme switched'); }); });
+
+  speedRange.addEventListener('input', ()=>{ speedVal.textContent = parseFloat(speedRange.value).toFixed(1); if(running){ pauseLoop(); startLoop(); } });
+
+  // start
+  reset();
+  // auto-start comment removed to allow user
+
+  // helper to update enemy count
+  function updateEnemyCount(){ enemyCountEl.textContent = enemies.length; }
+
+  </script>
+</body>
+</html>

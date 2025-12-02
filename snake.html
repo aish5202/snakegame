@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simple Snake with Enemy</title>
+  <style>
+    :root{
+      --bg: #0f1724;
+      --panel: #0b1220;
+      --accent: #16a34a;
+      --danger: #ef4444;
+      --muted: #94a3b8;
+    }
+    body{
+      background: radial-gradient(circle at 10% 10%, #071024 0%, var(--bg) 50%);
+      color: #e6eef8;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      display:flex;
+      min-height:100vh;
+      align-items:center;
+      justify-content:center;
+      margin:0;
+      padding:20px;
+    }
+    .wrap{
+      display:grid;
+      grid-template-columns: 420px 260px;
+      gap:18px;
+      align-items:start;
+    }
+    .card{
+      background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      border: 1px solid rgba(255,255,255,0.04);
+      border-radius:12px;
+      padding:14px;
+      box-shadow: 0 6px 24px rgba(2,6,23,0.6);
+    }
+    canvas{
+      display:block;
+      background: linear-gradient(180deg, #071128, #021122);
+      border-radius:8px;
+      margin:8px auto;
+      box-shadow: inset 0 2px 8px rgba(0,0,0,0.6);
+    }
+    h1{
+      margin:0 0 6px 0;
+      font-size:18px;
+    }
+    .info{
+      font-size:14px;
+      color:var(--muted);
+      margin-bottom:10px;
+    }
+    .stats{
+      display:flex;
+      gap:10px;
+      margin-top:6px;
+    }
+    .stat{
+      background: rgba(255,255,255,0.02);
+      padding:8px 10px;
+      border-radius:8px;
+      font-weight:600;
+      min-width:80px;
+      text-align:center;
+    }
+    button{
+      display:block;
+      width:100%;
+      padding:10px;
+      border-radius:8px;
+      border:0;
+      font-weight:700;
+      cursor:pointer;
+      margin-top:8px;
+    }
+    .btn-start{ background: linear-gradient(90deg,#10b981,#059669); color:white; }
+    .btn-reset{ background: linear-gradient(90deg,#ef4444,#dc2626); color:white; }
+    .small{ font-size:13px; color:var(--muted); }
+    footer.small{ margin-top:10px; color:var(--muted); }
+    .hint{ margin-top:10px; font-size:13px; color:#c7e7d1; }
+    .key {
+      display:inline-block;
+      padding:4px 7px;
+      border-radius:6px;
+      background:rgba(255,255,255,0.04);
+      margin-left:6px;
+      font-weight:700;
+      color:#dbeef0;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Snake vs Enemy — simple demo</h1>
+      <div class="info">Use arrow keys to move. Reach score <strong id="spawn-threshold">5</strong> to spawn an enemy that competes for the apple and disappears after 10s.</div>
+
+      <canvas id="game" width="420" height="420"></canvas>
+
+      <div class="stats">
+        <div class="stat">Score: <span id="score">0</span></div>
+        <div class="stat">Enemy Score: <span id="enemyScore">0</span></div>
+        <div class="stat">Time: <span id="time">0.0</span>s</div>
+      </div>
+
+      <div class="hint small">Controls: <span class="key">↑</span> <span class="key">↓</span> <span class="key">←</span> <span class="key">→</span></div>
+
+      <button id="startBtn" class="btn-start">Start / Resume</button>
+      <button id="resetBtn" class="btn-reset">Reset</button>
+
+      <footer class="small">Enemy appears only once per threshold reach. Enemy disappears automatically after 10s.</footer>
+    </div>
+
+    <div class="card">
+      <h1>How it works (short)</h1>
+      <p class="small">
+        The game uses a grid and moves the snakes one cell at a time. The enemy uses a simple greedy algorithm (step closer to the apple) and avoids running straight into its own body when possible. If the enemy reaches the apple before you, the apple respawns and the enemy gets the "point".
+      </p>
+
+      <h1 style="margin-top:12px;font-size:16px">Settings</h1>
+      <div class="small">
+        <label>Spawn enemy at score:
+          <input id="thresholdInput" type="number" value="5" min="1" max="100" style="width:70px;margin-left:8px;padding:4px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit" />
+        </label>
+      </div>
+
+      <div style="margin-top:12px">
+        <button id="changeBtn" class="btn-start">Apply settings</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  // ======= Basic config ========
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = 21; // cells horizontally and vertically (square)
+  const CELL = Math.floor(canvas.width / W); // cell pixel size
+  const ROWS = W, COLS = W;
+  const spawnThresholdEl = document.getElementById('spawn-threshold');
+  let SPAWN_THRESHOLD = 5;
+
+  // UI
+  const scoreEl = document.getElementById('score');
+  const enemyScoreEl = document.getElementById('enemyScore');
+  const timeEl = document.getElementById('time');
+  const startBtn = document.getElementById('startBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const thresholdInput = document.getElementById('thresholdInput');
+  const changeBtn = document.getElementById('changeBtn');
+
+  // Game state
+  let gameInterval = null;
+  let startTime = 0, elapsed = 0;
+  let running = false;
+
+  // Player snake
+  let snake = [];
+  let dir = {x:1,y:0}; // start moving right
+  let nextDir = {x:1,y:0};
+  let score = 0;
+
+  // Enemy snake (appears later)
+  let enemyActive = false;
+  let enemy = [];
+  let enemyDir = {x:0,y:0};
+  let enemyScore = 0;
+  let enemyTimerId = null;
+
+  // Apple
+  let apple = {x:0,y:0};
+
+  // Draw helpers
+  function drawRect(x,y,fill){
+    ctx.fillStyle = fill;
+    ctx.fillRect(x*CELL + 1, y*CELL + 1, CELL - 2, CELL - 2);
+  }
+
+  // Utility: random free cell not occupied by snakes
+  function randomFreeCell() {
+    let tries = 0;
+    while(tries < 1000){
+      const x = Math.floor(Math.random()*COLS);
+      const y = Math.floor(Math.random()*ROWS);
+      if(!cellOccupied(x,y)) return {x,y};
+      tries++;
+    }
+    // worst case: scan for free cell
+    for(let yy=0; yy<ROWS; yy++){
+      for(let xx=0; xx<COLS; xx++){
+        if(!cellOccupied(xx,yy)) return {x:xx,y:yy};
+      }
+    }
+    return {x:0,y:0}; // fallback
+  }
+
+  function cellOccupied(x,y){
+    for(const s of snake) if(s.x===x && s.y===y) return true;
+    if(enemyActive){
+      for(const e of enemy) if(e.x===x && e.y===y) return true;
+    }
+    return false;
+  }
+
+  function placeApple(){
+    apple = randomFreeCell();
+  }
+
+  // Initialize / reset
+  function reset(full=true){
+    if(gameInterval) { clearInterval(gameInterval); gameInterval = null; }
+    running = false;
+    startTime = performance.now();
+    elapsed = 0;
+    timeEl.textContent = '0.0';
+    score = 0; enemyScore = 0;
+    scoreEl.textContent = score;
+    enemyScoreEl.textContent = enemyScore;
+    // player snake initial: 4 segments centered
+    const startX = Math.floor(COLS/3);
+    const startY = Math.floor(ROWS/2);
+    snake = [
+      {x:startX, y:startY},
+      {x:startX-1, y:startY},
+      {x:startX-2, y:startY},
+      {x:startX-3, y:startY}
+    ];
+    dir = {x:1,y:0}; nextDir = {x:1,y:0};
+
+    // enemy off
+    enemyActive = false;
+    enemy = [];
+    enemyDir = {x:0,y:0};
+    if(enemyTimerId){ clearTimeout(enemyTimerId); enemyTimerId = null; }
+
+    placeApple();
+    render();
+    startBtn.textContent = 'Start / Resume';
+  }
+
+  // Spawn enemy when threshold reached (only once per threshold)
+  function spawnEnemy(){
+    if(enemyActive) return;
+    enemyActive = true;
+    // Put enemy on opposite side of player
+    const startX = Math.floor(COLS*2/3);
+    const startY = Math.floor(ROWS/2);
+    enemy = [
+      {x:startX, y:startY},
+      {x:startX+1, y:startY},
+      {x:startX+2, y:startY}
+    ];
+    // initial direction left
+    enemyDir = {x:-1,y:0};
+    // schedule disappearance after 10 seconds
+    enemyTimerId = setTimeout(() => {
+      enemyActive = false;
+      enemy = [];
+      enemyTimerId = null;
+    }, 10000);
+  }
+
+  // Basic game tick
+  function tick(){
+    // update time
+    elapsed = (performance.now() - startTime)/1000;
+    timeEl.textContent = elapsed.toFixed(1);
+
+    // commit requested direction (avoid reversing)
+    if((nextDir.x !== -dir.x || nextDir.y !== -dir.y) || (snake.length===1)){
+      dir = nextDir;
+    }
+
+    // move player
+    const head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+    // check wall collision
+    if(head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS){
+      gameOver('Hit the wall!');
+      return;
+    }
+    // check self-collision
+    for(const s of snake){
+      if(s.x===head.x && s.y===head.y){
+        gameOver('Crashed into yourself!');
+        return;
+      }
+    }
+    // check collision with enemy head (if active)
+    if(enemyActive){
+      for(const e of enemy){
+        if(e.x===head.x && e.y===head.y){
+          gameOver('Crashed into enemy!');
+          return;
+        }
+      }
+    }
+    // add head
+    snake.unshift(head);
+
+    // check apple eaten by player
+    if(head.x === apple.x && head.y === apple.y){
+      score++;
+      scoreEl.textContent = score;
+      placeApple();
+      // maybe spawn enemy if threshold reached
+      if(score >= SPAWN_THRESHOLD && !enemyActive){
+        spawnEnemy();
+      }
+    } else {
+      // remove tail
+      snake.pop();
+    }
+
+    // enemy AI move (if active)
+    if(enemyActive && enemy.length > 0){
+      // simple greedy step to reduce Manhattan distance to apple,
+      // but avoid immediate collision with itself or walls.
+      const ehead = enemy[0];
+      const options = [];
+      // candidate moves prioritized: horizontal/vertical choices toward apple
+      const dx = apple.x - ehead.x;
+      const dy = apple.y - ehead.y;
+      // preferred order based on larger absolute distance
+      if(Math.abs(dx) >= Math.abs(dy)){
+        if(dx>0) options.push({x:1,y:0});
+        else if(dx<0) options.push({x:-1,y:0});
+        if(dy>0) options.push({x:0,y:1});
+        else if(dy<0) options.push({x:0,y:-1});
+      } else {
+        if(dy>0) options.push({x:0,y:1});
+        else if(dy<0) options.push({x:0,y:-1});
+        if(dx>0) options.push({x:1,y:0});
+        else if(dx<0) options.push({x:-1,y:0});
+      }
+      // add fallback directions
+      options.push({x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1});
+
+      // choose first safe option
+      let chosen = null;
+      for(const cand of options){
+        const nx = ehead.x + cand.x;
+        const ny = ehead.y + cand.y;
+        // check bounds
+        if(nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
+        // avoid immediate collision with enemy body
+        let bad = false;
+        for(const s of enemy){
+          if(s.x===nx && s.y===ny){ bad=true; break; }
+        }
+        // avoid stepping into player's body (to reduce kills)
+        for(const s of snake){
+          if(s.x===nx && s.y===ny){ bad=true; break; }
+        }
+        if(!bad){ chosen = cand; break; }
+      }
+      // if no safe option found (cornered), pick something (may die)
+      if(!chosen) chosen = options[0];
+
+      // move enemy
+      enemyDir = chosen;
+      const newEHead = {x: ehead.x + enemyDir.x, y: ehead.y + enemyDir.y};
+
+      // check enemy hitting player head (if it moves into player head cell which is snake[0])
+      if(newEHead.x === snake[0].x && newEHead.y === snake[0].y){
+        // This means enemy ran into player -> game over
+        gameOver('Enemy collided with you!');
+        return;
+      }
+
+      // add head
+      enemy.unshift(newEHead);
+
+      // check if enemy ate the apple
+      if(newEHead.x === apple.x && newEHead.y === apple.y){
+        enemyScore++;
+        enemyScoreEl.textContent = enemyScore;
+        placeApple();
+      } else {
+        enemy.pop();
+      }
+
+      // check enemy hitting walls or itself
+      if(newEHead.x < 0 || newEHead.x >= COLS || newEHead.y < 0 || newEHead.y >= ROWS){
+        // enemy died off-screen; simply remove it
+        enemyActive = false;
+        enemy = [];
+        if(enemyTimerId){ clearTimeout(enemyTimerId); enemyTimerId=null; }
+      } else {
+        // check self collision
+        for(let i=1;i<enemy.length;i++){
+          if(enemy[i].x === newEHead.x && enemy[i].y === newEHead.y){
+            // enemy collided with itself -> remove it
+            enemyActive = false;
+            enemy = [];
+            if(enemyTimerId){ clearTimeout(enemyTimerId); enemyTimerId=null; }
+            break;
+          }
+        }
+      }
+    }
+
+    render();
+  }
+
+  // render everything
+  function render(){
+    // background
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    // grid background
+    ctx.fillStyle = '#04101a';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    // draw grid faint (optional)
+    ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+    ctx.lineWidth = 1;
+    for(let i=0;i<=ROWS;i++){
+      ctx.beginPath();
+      ctx.moveTo(0, i*CELL);
+      ctx.lineTo(canvas.width, i*CELL);
+      ctx.stroke();
+    }
+    for(let j=0;j<=COLS;j++){
+      ctx.beginPath();
+      ctx.moveTo(j*CELL, 0);
+      ctx.lineTo(j*CELL, canvas.height);
+      ctx.stroke();
+    }
+
+    // apple
+    drawRect(apple.x, apple.y, '#ffb703');
+
+    // player snake
+    for(let i=snake.length-1;i>=0;i--){
+      const s = snake[i];
+      if(i===0) drawRect(s.x, s.y, '#34d399'); // head
+      else drawRect(s.x, s.y, '#059669'); // body
+    }
+
+    // enemy snake
+    if(enemyActive){
+      for(let i=enemy.length-1;i>=0;i--){
+        const e = enemy[i];
+        if(i===0) drawRect(e.x, e.y, '#fb7185'); // enemy head
+        else drawRect(e.x, e.y, '#ef4444'); // enemy body
+      }
+    }
+  }
+
+  function gameOver(reason){
+    running = false;
+    if(gameInterval){ clearInterval(gameInterval); gameInterval = null; }
+    if(enemyTimerId){ clearTimeout(enemyTimerId); enemyTimerId = null; }
+    alert('Game Over — ' + reason + '\\nYour score: ' + score);
+  }
+
+  // keyboard
+  document.addEventListener('keydown', (e) => {
+    if(e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W'){ nextDir = {x:0,y:-1}; e.preventDefault(); }
+    if(e.key === 'ArrowDown' || e.key === 's' || e.key === 'S'){ nextDir = {x:0,y:1}; e.preventDefault(); }
+    if(e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A'){ nextDir = {x:-1,y:0}; e.preventDefault(); }
+    if(e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D'){ nextDir = {x:1,y:0}; e.preventDefault(); }
+    // start/resume on space
+    if(e.key === ' '){ toggleStart(); e.preventDefault(); }
+  });
+
+  // Start / Pause / Reset buttons
+  function toggleStart(){
+    if(running){
+      // pause
+      running = false;
+      if(gameInterval){ clearInterval(gameInterval); gameInterval = null; }
+      startBtn.textContent = 'Resume';
+    } else {
+      // start/resume
+      running = true;
+      startTime = performance.now() - elapsed*1000;
+      // 100ms tick -> fairly playable; adjust for speed
+      gameInterval = setInterval(tick, 200);
+      startBtn.textContent = 'Pause';
+    }
+  }
+
+  startBtn.addEventListener('click', toggleStart);
+  resetBtn.addEventListener('click', () => { reset(); });
+
+  changeBtn.addEventListener('click', () => {
+    const val = parseInt(thresholdInput.value) || 5;
+    SPAWN_THRESHOLD = Math.max(1, val);
+    spawnThresholdEl.textContent = SPAWN_THRESHOLD;
+  });
+
+  // init
+  reset();
+  // auto-start for convenience
+  // toggleStart();
+  </script>
+</body>
+</html>
